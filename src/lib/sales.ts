@@ -84,3 +84,25 @@ export async function enviarAoCloserSales(
   const r = await apiPost<{ ok: true; envios?: Envio[]; arquivo?: Arquivo }>('/api/buildchat/sales', { acao: 'closer', waNumber: await meuNumero(), remoteJid: chatId, ...dados });
   return disparar(r.envios, r.arquivo);
 }
+
+// ── Interesse do formulário ────────────────────────────────────────────────
+// O lead que preencheu o formulário (páginas/campanhas → n8n → Sales) e depois
+// chama direto no WhatsApp: busca o que ele preencheu para "Interesses".
+// Uma consulta por conversa por sessão (inclusive quando não há nada).
+const interessesConsultados = new Map<string, Promise<string | null>>();
+
+export function interesseDoFormulario(chatId: string, telefone?: string | null): Promise<string | null> {
+  if (!chatId || chatId.endsWith('@g.us') || chatId.startsWith('wa:')) return Promise.resolve(null);
+  const ja = interessesConsultados.get(chatId);
+  if (ja) return ja;
+  const p = (async () => {
+    const q = new URLSearchParams({ waNumber: await meuNumero(), remoteJid: chatId, telefone: (telefone ?? '').replace(/\D/g, '') });
+    const r = await apiJson<{ interesse: string | null }>(`/api/buildchat/lead-interesse?${q}`);
+    return r.interesse?.trim() || null;
+  })().catch(() => {
+    interessesConsultados.delete(chatId); // erro de rede: tenta de novo na próxima abertura
+    return null;
+  });
+  interessesConsultados.set(chatId, p);
+  return p;
+}

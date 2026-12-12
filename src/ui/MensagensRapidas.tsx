@@ -3,6 +3,7 @@
 // mesmas classes/visual, dados locais (chrome.storage) no lugar das server actions.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { interesseDoFormulario } from '@/lib/sales';
 import {
   Bot,
   Check,
@@ -1374,6 +1375,19 @@ function ContatoGuia({
         db.completarTelefone(contato.chatId, contato.telefone).then(() => db.obterFicha(contato.chatId)).then((nf) => vivo && setFicha(nf));
       }
       setInteresses(f.interesses ?? '');
+      // Lead do formulário que chamou direto: traz o que ele preencheu (n8n →
+      // Sales) para "Interesses" e grava na ficha — a equipe toda passa a ver.
+      if (!f.interesses?.trim()) {
+        interesseDoFormulario(contato.chatId, contato.telefone).then(async (texto) => {
+          if (!texto || !vivo) return;
+          const atual = await db.obterFicha(contato.chatId);
+          if (atual.interesses?.trim()) return; // alguém escreveu nesse meio-tempo
+          const nova = await db.salvarFicha(contato.chatId, { interesses: texto });
+          if (!vivo) return;
+          setFicha(nova);
+          setInteresses(texto);
+        });
+      }
       setEditandoNome(false);
       setAddEtiqueta(false);
       setBuscaEtiqueta('');
