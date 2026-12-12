@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "BuildChat - Gestão de leads e pacientes no WhatsApp",
   "description": "Otimize o atendimento com mensagens rápidas, etiquetas e CRM direto no WhatsApp Web.",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "action": {
     "default_icon": "icons/icon128.png",
     "default_title": "BuildChat"

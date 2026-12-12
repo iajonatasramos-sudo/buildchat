@@ -1241,6 +1241,7 @@ function CamposDados({ texto }: { texto: string }) {
 
 function ordemDado(rotulo: string | null): number {
   if (!rotulo) return 5;
+  if (/^nome$/i.test(rotulo)) return -1;
   if (/^cadastro$/i.test(rotulo)) return 9;
   if (/^(fonte|url origem|origem)/i.test(rotulo)) return 0;
   if (/^(estado|uf)$/i.test(rotulo)) return 1;
@@ -1469,15 +1470,25 @@ function ContatoGuia({
       setEditandoDados(false);
       // Lead do formulário que chamou direto: traz o que ele preencheu (n8n →
       // Sales) para "Interesses" e grava na ficha — a equipe toda passa a ver.
-      if (!f.interesses?.trim()) {
+      // Dados vindos do formulário antes do Nome existir: completa com o Nome.
+      const doFormSemNome =
+        !!f.interesses && /^(cadastro:|formul[aá]rio em)/im.test(f.interesses) && !/^nome\s*:/im.test(f.interesses);
+      if (!f.interesses?.trim() || doFormSemNome) {
         interesseDoFormulario(contato.chatId, contato.telefone).then(async (texto) => {
           if (!texto || !vivo) return;
           const atual = await db.obterFicha(contato.chatId);
-          if (atual.interesses?.trim()) return; // alguém escreveu nesse meio-tempo
-          const nova = await db.salvarFicha(contato.chatId, { interesses: texto });
+          const atualTxt = atual.interesses?.trim() ?? '';
+          let novoTxt = texto;
+          if (atualTxt) {
+            // Só acrescenta o Nome; o resto pode ter sido editado pela equipe.
+            const linhaNome = texto.split('\n').find((l) => /^nome\s*:/i.test(l));
+            if (!linhaNome || /^nome\s*:/im.test(atualTxt)) return;
+            novoTxt = `${linhaNome}\n${atualTxt}`;
+          }
+          const nova = await db.salvarFicha(contato.chatId, { interesses: novoTxt });
           if (!vivo) return;
           setFicha(nova);
-          setInteresses(texto);
+          setInteresses(novoTxt);
         });
       }
       setEditandoNome(false);
