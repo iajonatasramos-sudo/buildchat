@@ -1198,11 +1198,79 @@ function Campo({ label, children }: { label: string; children: React.ReactNode }
  * Bloco da guia Contato. Cada seção tem faixa de cabeçalho com o ícone num chip
  * colorido e contador — só o texto em cinza não dava para distinguir os blocos.
  */
+/**
+ * "Dados" do contato: o texto da ficha (uma informação por linha, "Campo:
+ * valor") mostrado como lista — rótulo pequeno em cima, valor embaixo, cada
+ * item separado. Links viram link curto; "Formulário em …" vira "Cadastro".
+ */
+function CamposDados({ texto }: { texto: string }) {
+  const itens = texto
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((linha) => {
+      const form = linha.match(/^formul[aá]rio em\s+(.+)$/i);
+      if (form) return { rotulo: 'Cadastro', valor: form[1]!.replace(/\s*\(.*\)\s*$/, '') };
+      const m = linha.match(/^([^:]{1,40}?)\s*:\s*(.+)$/);
+      if (m && !/^https?$/i.test(m[1]!)) return { rotulo: acentuar(m[1]!), valor: m[2]! };
+      return { rotulo: null as string | null, valor: linha };
+    })
+    // Fonte, Estado, Fase primeiro; Cadastro por último (fichas antigas vinham em outra ordem).
+    .map((it, i) => ({ ...it, i, p: ordemDado(it.rotulo) }))
+    .sort((x, y) => x.p - y.p || x.i - y.i);
+  return (
+    <dl className="divide-y divide-border overflow-hidden rounded-md border border-border">
+      {itens.map((it, i) => (
+        <div key={i} className="px-2.5 py-1.5">
+          {it.rotulo && <dt className="text-[10.5px] font-medium text-muted">{it.rotulo}</dt>}
+          <dd className="break-words text-[12.5px] leading-snug text-text">
+            {/^https?:\/\//i.test(it.valor) ? (
+              <a href={it.valor} target="_blank" rel="noreferrer" title={it.valor} className="inline-flex max-w-full items-center gap-1 text-brand hover:underline">
+                <span className="truncate">{linkCurto(it.valor)}</span>
+                <ExternalLink size={11} className="flex-shrink-0" />
+              </a>
+            ) : (
+              it.valor
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function ordemDado(rotulo: string | null): number {
+  if (!rotulo) return 5;
+  if (/^cadastro$/i.test(rotulo)) return 9;
+  if (/^(fonte|url origem|origem)/i.test(rotulo)) return 0;
+  if (/^(estado|uf)$/i.test(rotulo)) return 1;
+  if (/^fase|o que est/i.test(rotulo)) return 2;
+  return 5;
+}
+
+/** "https://site.com.br/ebook/guia/" → "site.com.br/ebook/guia". */
+function linkCurto(url: string): string {
+  try {
+    const u = new URL(url);
+    return (u.hostname.replace(/^www\./, '') + u.pathname).replace(/\/+$/, '');
+  } catch {
+    return url;
+  }
+}
+
+/** Rótulos que chegam sem acento do formulário. */
+function acentuar(r: string): string {
+  return r.replace(/\besta\b$/i, 'está').replace(/^Fase em que esta/i, 'Fase em que está');
+}
+
 export function GuiaSecao({
   titulo,
   Icon,
   cor,
   contador,
+  aberta,
+  onAlternar,
+  acao,
   children,
 }: {
   titulo: string;
@@ -1210,13 +1278,23 @@ export function GuiaSecao({
   /** Cor de destaque da seção (token CSS). */
   cor: string;
   contador?: number;
+  /** Com `onAlternar`, o cabeçalho abre e fecha a seção. */
+  aberta?: boolean;
+  onAlternar?: () => void;
+  /** Botão extra no cabeçalho (ex.: editar). */
+  acao?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const recolhivel = !!onAlternar;
+  const fechada = recolhivel && !aberta;
   return (
     <section className="overflow-hidden rounded-lg border border-border bg-surface">
       <header
-        className="flex items-center gap-2 border-b border-border px-2.5 py-2"
+        className={cn('flex items-center gap-2 px-2.5 py-2', !fechada && 'border-b border-border', recolhivel && 'cursor-pointer select-none')}
         style={{ background: `color-mix(in oklab, ${cor} 10%, var(--surface-2))` }}
+        onClick={onAlternar}
+        role={recolhivel ? 'button' : undefined}
+        aria-expanded={recolhivel ? !fechada : undefined}
       >
         <span
           className="grid h-6 w-6 flex-shrink-0 place-items-center rounded-md"
@@ -1235,8 +1313,14 @@ export function GuiaSecao({
             {contador}
           </span>
         )}
+        {(acao || recolhivel) && (
+          <span className={cn('flex items-center gap-1', !(contador !== undefined && contador > 0) && 'ml-auto')}>
+            {acao && <span onClick={(e) => e.stopPropagation()}>{acao}</span>}
+            {recolhivel && <ChevronDown size={15} className={cn('text-muted transition', fechada && '-rotate-90')} />}
+          </span>
+        )}
       </header>
-      <div className="p-2.5">{children}</div>
+      {!fechada && <div className="p-2.5">{children}</div>}
     </section>
   );
 }
@@ -1277,6 +1361,13 @@ function ContatoGuia({
   const [editandoNome, setEditandoNome] = useState(false);
   const [nomeRascunho, setNomeRascunho] = useState('');
   const [interesses, setInteresses] = useState('');
+  const [editandoDados, setEditandoDados] = useState(false);
+  const [dadosAbertos, setDadosAbertos] = useState(() => localStorage.getItem('bc2_dados_aberto') !== '0');
+  const alternarDados = () =>
+    setDadosAbertos((v) => {
+      localStorage.setItem('bc2_dados_aberto', v ? '0' : '1');
+      return !v;
+    });
   const [addEtiqueta, setAddEtiqueta] = useState(false);
   const [buscaEtiqueta, setBuscaEtiqueta] = useState('');
   const [criandoEtiqueta, setCriandoEtiqueta] = useState(false);
@@ -1375,6 +1466,7 @@ function ContatoGuia({
         db.completarTelefone(contato.chatId, contato.telefone).then(() => db.obterFicha(contato.chatId)).then((nf) => vivo && setFicha(nf));
       }
       setInteresses(f.interesses ?? '');
+      setEditandoDados(false);
       // Lead do formulário que chamou direto: traz o que ele preencheu (n8n →
       // Sales) para "Interesses" e grava na ficha — a equipe toda passa a ver.
       if (!f.interesses?.trim()) {
@@ -1638,15 +1730,44 @@ function ContatoGuia({
       )}
 
       {liberado('contato_interesses') && (
-      <GuiaSecao titulo="Interesses" Icon={Sparkles} cor="var(--amber)">
-        <textarea
-          value={interesses}
-          onChange={(e) => setInteresses(e.target.value)}
-          onBlur={salvarInteresses}
-          rows={3}
-          placeholder="Ex.: lentes de contato, clareamento — orçamento enviado em 12/08"
-          className="w-full resize-none rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-[12px] outline-none focus:border-brand"
-        />
+      <GuiaSecao
+        titulo="Dados"
+        Icon={Sparkles}
+        cor="var(--amber)"
+        aberta={dadosAbertos}
+        onAlternar={alternarDados}
+        acao={
+          interesses.trim() && !editandoDados ? (
+            <button
+              type="button"
+              title="Editar dados"
+              onClick={() => {
+                if (!dadosAbertos) alternarDados();
+                setEditandoDados(true);
+              }}
+              className="grid h-6 w-6 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-text"
+            >
+              <Pencil size={12} />
+            </button>
+          ) : null
+        }
+      >
+        {interesses.trim() && !editandoDados ? (
+          <CamposDados texto={interesses} />
+        ) : (
+          <textarea
+            value={interesses}
+            onChange={(e) => setInteresses(e.target.value)}
+            onBlur={() => {
+              salvarInteresses();
+              setEditandoDados(false);
+            }}
+            autoFocus={editandoDados}
+            rows={editandoDados ? 5 : 3}
+            placeholder={'Um dado por linha, ex.:\nInteresse: lentes de contato\nOrçamento enviado em 12/08'}
+            className="w-full resize-none rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-[12px] outline-none focus:border-brand"
+          />
+        )}
         {ficha?.ultimoContato && (
           <p className="mt-1 text-[10.5px] text-muted">
             Último envio: {new Date(ficha.ultimoContato).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
