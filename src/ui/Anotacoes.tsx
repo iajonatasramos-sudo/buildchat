@@ -3,7 +3,7 @@
 // As notas são locais (chrome.storage), por conversa.
 
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, X } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { cn, formatarDataHora } from '@/lib/utils';
 import * as db from '@/lib/db';
 import { modalAnotacoes, perfilAtual } from '@/lib/store';
@@ -84,7 +84,7 @@ export function AnotacoesModal({ contato }: { contato: ContatoAtivo | null }) {
   }
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-[66] flex items-center justify-center bg-text/40 p-4" onClick={fechar}>
+    <div className="pointer-events-auto fixed inset-0 z-[66] flex items-center justify-center bg-text/40 p-4">
       <div
         className="bc-anim-pop flex max-h-[70vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-lg"
         onClick={(e) => e.stopPropagation()}
@@ -94,9 +94,7 @@ export function AnotacoesModal({ contato }: { contato: ContatoAtivo | null }) {
             Anotações
             {nomeContato && <span className="ml-1.5 font-normal text-muted">· {nomeContato}</span>}
           </h3>
-          <button type="button" onClick={fechar} className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-surface-2">
-            <X size={16} />
-          </button>
+          <button type="button" onClick={fechar} className="flex-shrink-0 rounded-md border border-border-strong px-2.5 py-1 text-[12px] font-semibold text-text-2 transition hover:bg-surface-2">Fechar</button>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">

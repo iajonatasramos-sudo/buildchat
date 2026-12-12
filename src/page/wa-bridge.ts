@@ -395,11 +395,93 @@ window.addEventListener('message', (ev: MessageEvent) => {
 });
 
 // Aguarda o vendor UMD definir window.WPP e então inicializa.
+/**
+ * O wa-js percorre TODOS os módulos "WA*" do WhatsApp (via importNamespace),
+ * inclusive cada `WAWebMoment-<idioma>`; cada um chama moment.defineLocale, que
+ * troca o idioma GLOBAL — as divisórias de dia saíam no último carregado
+ * ("Alhamisi", "Jumatatu" = suaíli). Aqui: acha o moment, trava defineLocale
+ * para não mexer no idioma atual e devolve o idioma da página.
+ */
+const ehMoment = (m: any) => !!m && typeof m.locale === 'function' && typeof m.defineLocale === 'function';
+let momentAchado: any = null;
+
+function acharMoment(): any {
+  if (momentAchado) return momentAchado;
+  const w = window as any;
+  const carregar = (nome: string) => {
+    try {
+      return typeof w.importNamespace === 'function' ? w.importNamespace(nome) : w.require?.(nome);
+    } catch {
+      return null;
+    }
+  };
+  const testar = (nome: string) => {
+    const m = carregar(nome);
+    return ehMoment(m) ? m : ehMoment(m?.default) ? m.default : null;
+  };
+  let candidatos = ['WAWebMoment', 'moment'];
+  try {
+    const mapa = w.require?.('__debug')?.modulesMap ?? {};
+    // Só módulos "moment" SEM sufixo de idioma: carregar um WAWebMoment-xx trocaria o idioma de novo.
+    const doMapa = Object.keys(mapa).filter((n) => /moment/i.test(n) && !/moment-[a-z]/i.test(n));
+    console.info('[BuildChat] módulos moment:', doMapa.join(', ') || '(nenhum)');
+    candidatos = [...new Set([...candidatos, ...doMapa])];
+  } catch {
+    /* sem __debug nesta versão */
+  }
+  for (const nome of candidatos) {
+    const m = testar(nome);
+    if (m) {
+      momentAchado = m;
+      console.info('[BuildChat] moment encontrado em', nome);
+      break;
+    }
+  }
+  return momentAchado;
+}
+
+function idiomaDaPagina(moment: any): string | null {
+  const lang = (document.documentElement.lang || navigator.language || 'pt-BR').toLowerCase();
+  const disponiveis: string[] = moment.locales?.() ?? [];
+  return [lang, lang.split('-')[0]!].find((l) => disponiveis.includes(l)) ?? (disponiveis.includes('en') ? 'en' : null);
+}
+
+function corrigirIdiomaDasDatas(silencioso = false): boolean {
+  try {
+    const moment = acharMoment();
+    if (!moment) {
+      if (!silencioso) console.warn('[BuildChat] idioma das datas: moment não encontrado');
+      return false;
+    }
+    if (!moment.__bcTravado) {
+      const original = moment.defineLocale.bind(moment);
+      moment.defineLocale = (nome: string, cfg: unknown) => {
+        const atual = moment.locale();
+        const r = original(nome, cfg);
+        if (moment.locale() !== atual) moment.locale(atual);
+        return r;
+      };
+      moment.__bcTravado = true;
+    }
+    const alvo = idiomaDaPagina(moment);
+    if (alvo && moment.locale() !== alvo) {
+      console.info('[BuildChat] idioma das datas:', moment.locale(), '→', alvo);
+      moment.locale(alvo);
+    }
+    return true;
+  } catch (e) {
+    console.warn('[BuildChat] idioma das datas:', e);
+    return false;
+  }
+}
+
 function marcarPronto() {
   if (pronto) return;
   pronto = true;
   emitir('ready');
   console.info('[BuildChat] WPP pronto.');
+  // Módulos de idioma podem terminar de carregar depois: confere de novo.
+  for (const ms of [0, 3000, 10_000, 30_000, 60_000]) setTimeout(() => corrigirIdiomaDasDatas(), ms);
   try {
     WPP.on('chat.active_chat', (chat: any) => {
       // Emite já (a interface não pode esperar) e de novo com o telefone
@@ -459,6 +541,12 @@ function iniciar() {
     return;
   }
   console.info('[BuildChat] ponte ativa; WPP capturado. Versão:', WPP.version ?? '?');
+
+  // Trava o idioma das datas assim que o moment existir — antes do wa-js varrer os módulos.
+  let tentativasIdioma = 0;
+  const travar = setInterval(() => {
+    if (corrigirIdiomaDasDatas(true) || ++tentativasIdioma > 120) clearInterval(travar);
+  }, 500);
 
   // Cada etapa é independente: no wa-js 4.x o módulo `webpack` não existe mais
   // (a injeção é automática) — nada aqui pode derrubar o resto da inicialização.

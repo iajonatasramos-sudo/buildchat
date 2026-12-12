@@ -3,10 +3,9 @@
 // e tratamos o arquivo (abrir para revisão e/ou anexar na conversa).
 
 import { useEffect, useMemo, useState } from 'react';
-import { FileText, Loader2, Plus, Send, Trash2, X } from 'lucide-react';
+import { FileText, Loader2, Plus, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { modalProposta } from '@/lib/store';
-import { enviarArquivo } from '@/lib/wa';
 import * as db from '@/lib/db';
 import {
   TIPOS,
@@ -19,9 +18,8 @@ import {
   parseValor,
   type DadosProposta,
   type TipoProposta,
-  nomeDoArquivoDaProposta,
 } from '@/lib/propostas';
-import type { ContatoAtivo, PropostaSalva } from '@/lib/types';
+import type { ContatoAtivo } from '@/lib/types';
 import { toast } from './toast';
 
 /** Campos que o cálculo preenche — e para de mexer assim que o usuário edita. */
@@ -35,7 +33,7 @@ export function PropostaModal({ contato }: { contato: ContatoAtivo | null }) {
   const [ambientes, setAmbientes] = useState('');
   const [prazo, setPrazo] = useState('45');
   const [valor, setValor] = useState('');
-  const [desconto, setDesconto] = useState('10');
+  const [desconto, setDesconto] = useState('5');
   const [parcelas, setParcelas] = useState('4');
   const [entradaPct, setEntradaPct] = useState('70');
   const [derivados, setDerivados] = useState<Record<CampoDerivado, string>>({
@@ -47,10 +45,6 @@ export function PropostaModal({ contato }: { contato: ContatoAtivo | null }) {
   const [data, setData] = useState(dataPorExtenso());
   const [gerando, setGerando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const [pdf, setPdf] = useState<{ blob: Blob; url: string } | null>(null);
-  const [anexando, setAnexando] = useState(false);
-  const [bloqueada, setBloqueada] = useState(false);
-  const [salva, setSalva] = useState<PropostaSalva | null>(null);
 
   const fechar = () => modalProposta.set(false);
   const vigilancia = ehVigilancia(tipo);
@@ -61,9 +55,6 @@ export function PropostaModal({ contato }: { contato: ContatoAtivo | null }) {
     if (!contato) return;
     db.obterFicha(contato.chatId).then((f) => setNome(f.nome?.trim() || contato.nome));
   }, [contato?.chatId]);
-
-  // Libera a URL do PDF ao fechar, para não vazar memória.
-  useEffect(() => () => { if (pdf) URL.revokeObjectURL(pdf.url); }, [pdf]);
 
   const total = useMemo(() => parseValor(valor), [valor]);
 
@@ -121,31 +112,30 @@ export function PropostaModal({ contato }: { contato: ContatoAtivo | null }) {
 
     setGerando(true);
     try {
-      const blob = await gerarProposta(dados, tipo);
-      if (pdf) URL.revokeObjectURL(pdf.url);
-      const url = URL.createObjectURL(blob);
-      setPdf({ blob, url });
-      // Fica guardada para a equipe (sobe pelo sync); a lista da guia Contato
-      // é quem oferece reenviar depois.
+      const { blob, id: idServidor } = await gerarProposta(
+        dados,
+        tipo,
+        contato ? { chatId: contato.chatId, nome: nome.trim() || contato.nome } : null,
+      );
+      // O servidor já salvou a proposta ligada ao contato; aqui fica o registro
+      // local (com o PDF em cache) para abrir/enviar pela guia Contato.
       if (contato) {
         db.registrarContato(contato.chatId, contato.nome, contato.telefone).catch(() => {}); // o lead entra no CRM
-        db.registrarProposta(
-          {
-            remoteJid: contato.chatId,
-            contatoNome: nome.trim() || null,
-            tipo,
-            valorCentavos: Math.round((parseValor(valor) ?? 0) * 100),
-          },
-          blob,
-        )
-          .then(setSalva)
+        await db
+          .registrarProposta(
+            {
+              remoteJid: contato.chatId,
+              contatoNome: nome.trim() || null,
+              tipo,
+              valorCentavos: Math.round((parseValor(valor) ?? 0) * 100),
+            },
+            blob,
+            idServidor ? { id: idServidor } : null,
+          )
           .catch((e) => console.warn('[BuildChat] proposta não foi guardada:', e));
       }
-      // Depois do await o clique já não conta como gesto do usuário, então o
-      // navegador pode bloquear a aba. Se bloquear, o botão abaixo resolve.
-      const aba = window.open(url, '_blank');
-      setBloqueada(!aba);
-      toast.success(aba ? 'Proposta gerada.' : 'Proposta gerada — clique em “Abrir para revisão”.');
+      toast.success('Proposta gerada e salva — disponível em Propostas, na guia Contato.');
+      fechar();
     } catch (e: any) {
       setErro(e?.message ?? 'Falha ao gerar a proposta.');
     } finally {
@@ -153,36 +143,21 @@ export function PropostaModal({ contato }: { contato: ContatoAtivo | null }) {
     }
   }
 
-  async function anexar() {
-    if (!pdf) return;
-    setAnexando(true);
-    const res = await enviarArquivo(pdf.blob, nomeDoArquivoDaProposta(nome));
-    setAnexando(false);
-    if (res.ok) {
-      if (salva) db.marcarPropostaEnviada(salva.id).catch(() => {});
-      toast.success('Proposta enviada na conversa.');
-      fechar();
-    } else {
-      setErro(res.erro);
-    }
-  }
-
   return (
-    <div className="pointer-events-auto fixed inset-0 z-[70] flex items-center justify-center bg-text/50 p-4" onClick={fechar}>
+    <div className="pointer-events-auto fixed inset-0 z-[70] flex items-center justify-center bg-text/50 p-4">
       <div
-        className="bc-anim-pop flex max-h-[88vh] w-full max-w-[440px] flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-lg"
+        className="bc-anim-pop flex w-full max-w-[420px] flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-lg"
+        style={{ maxHeight: 'calc(100vh - 32px)' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-shrink-0 items-center justify-between border-b border-border bg-surface-2 px-4 py-3">
           <h3 className="inline-flex items-center gap-1.5 text-[14px] font-bold">
             <FileText size={15} className="text-brand" /> Gerar proposta
           </h3>
-          <button type="button" onClick={fechar} className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-surface">
-            <X size={16} />
-          </button>
+          <button type="button" onClick={fechar} className="flex-shrink-0 rounded-md border border-border-strong px-2.5 py-1 text-[12px] font-semibold text-text-2 transition hover:bg-surface-2">Fechar</button>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
           <Campo label="Nome (como aparece na proposta)">
             <input value={nome} onChange={(e) => setNome(e.target.value)} className={ent} />
           </Campo>
@@ -196,7 +171,7 @@ export function PropostaModal({ contato }: { contato: ContatoAtivo | null }) {
           </Campo>
 
           {interiores ? (
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               <Campo label="Nº de ambientes">
                 <input value={qambientes} onChange={(e) => setQambientes(e.target.value)} placeholder="03" className={ent} />
               </Campo>
@@ -215,7 +190,7 @@ export function PropostaModal({ contato }: { contato: ContatoAtivo | null }) {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               <Campo label="Metragem (m²)">
                 <input value={medida} onChange={(e) => setMedida(e.target.value)} placeholder="120" className={ent} />
               </Campo>
@@ -235,7 +210,7 @@ export function PropostaModal({ contato }: { contato: ContatoAtivo | null }) {
             />
           </Campo>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2">
             <ValorComAjuste
               label={`À vista (–${Number(desconto) || 0}%)`}
               valor={derivados.avista}
@@ -258,7 +233,7 @@ export function PropostaModal({ contato }: { contato: ContatoAtivo | null }) {
 
           {vigilancia ? (
             <>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2">
                 <Campo label="Entrada (50%)">
                   <input value={derivados.entrada} onChange={(e) => editarDerivado('entrada', e.target.value)} className={ent} />
                 </Campo>
@@ -292,7 +267,7 @@ export function PropostaModal({ contato }: { contato: ContatoAtivo | null }) {
               </div>
             </>
           ) : (
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2">
               <ValorComAjuste
                 label={`Entrada (${Number(entradaPct) || 0}%)`}
                 valor={derivados.entrada}
@@ -352,47 +327,19 @@ export function PropostaModal({ contato }: { contato: ContatoAtivo | null }) {
           )}
         </div>
 
-        <div className="flex-shrink-0 space-y-2 border-t border-border bg-surface-2 p-3">
+        <div className="flex-shrink-0 space-y-1.5 border-t border-border bg-surface-2 p-3">
           <button
             type="button"
             onClick={gerar}
             disabled={gerando}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-brand px-3 py-2.5 text-[13.5px] font-bold text-white transition hover:opacity-90 disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-brand px-3 py-2 text-[13px] font-bold text-white transition hover:opacity-90 disabled:opacity-50"
           >
             {gerando ? <Loader2 size={15} className="animate-spin" /> : <FileText size={15} />}
-            {pdf ? 'Gerar novamente' : 'Gerar PDF da proposta'}
+            Gerar PDF da proposta
           </button>
-
-          {pdf ? (
-            <div className="flex gap-2">
-              <a
-                href={pdf.url}
-                target="_blank"
-                rel="noreferrer"
-                className={cn(
-                  'inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-[12.5px] font-semibold transition',
-                  bloqueada
-                    ? 'border-brand bg-brand text-white'
-                    : 'border-border-strong text-text-2 hover:bg-surface',
-                )}
-              >
-                <FileText size={13} /> Abrir para revisão
-              </a>
-              <button
-                type="button"
-                onClick={anexar}
-                disabled={anexando}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-brand px-3 py-2 text-[12.5px] font-bold text-brand transition hover:bg-brand hover:text-white disabled:opacity-50"
-              >
-                {anexando ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
-                Anexar na conversa
-              </button>
-            </div>
-          ) : (
-            <p className="text-center text-[10.5px] leading-relaxed text-muted">
-              O PDF abre para revisão — o envio ao lead é feito depois, por aqui mesmo.
-            </p>
-          )}
+          <p className="text-center text-[10.5px] leading-snug text-muted">
+            A proposta fica salva no sistema e aparece em Propostas, na guia Contato, para abrir ou enviar.
+          </p>
         </div>
       </div>
     </div>
@@ -400,7 +347,7 @@ export function PropostaModal({ contato }: { contato: ContatoAtivo | null }) {
 }
 
 const ent =
-  'h-9 w-full rounded-md border border-border-strong bg-surface px-2.5 text-[13px] outline-none focus:border-brand';
+  'h-8 w-full rounded-md border border-border-strong bg-surface px-2.5 text-[12.5px] outline-none focus:border-brand';
 
 function Campo({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -429,7 +376,7 @@ function ValorComAjuste({
         <input
           value={valor}
           onChange={(e) => onValor(e.target.value)}
-          className="h-9 min-w-0 flex-1 bg-transparent px-2.5 text-[13px] outline-none"
+          className="h-8 min-w-0 flex-1 bg-transparent px-2.5 text-[12.5px] outline-none"
         />
         <label title={titulo} className="flex flex-shrink-0 items-center gap-0.5 bg-brand px-2 text-[12px] font-bold text-white">
           <input

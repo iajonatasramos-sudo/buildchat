@@ -21,6 +21,7 @@ import { diagnosticarAudio, idsDeAudioDoChat, obterAudioDaMensagem } from '@/lib
 import { transcrever, transcricaoDisponivel } from '@/lib/transcricao';
 
 import { acharBolha, hashDoId } from './dom-bolha';
+import { aoMudarDom } from '@/lib/dom';
 const MARCA = 'bcTr'; // dataset.bcTr — evita duplicar o bloco na mesma mensagem
 const cache = new Map<string, string>(); // msgId -> texto já transcrito
 let idsAudio = new Set<string>(); // HASHES dos áudios da conversa aberta, segundo o WPP
@@ -299,11 +300,10 @@ export function montarTranscricao() {
   };
 
   garantir();
-  const obs = new MutationObserver(() => {
+  aoMudarDom(() => {
     garantir();
     reajustarRodapes();
-  });
-  obs.observe(document.body, { childList: true, subtree: true });
+  }, 500);
   window.addEventListener('resize', reajustarRodapes);
 
   // Diagnóstico: com o botão sumido ou com erro, isto diz de que lado está o

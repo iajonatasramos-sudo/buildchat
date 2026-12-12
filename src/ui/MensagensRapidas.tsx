@@ -37,6 +37,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { ClienteDoGrupo } from './ClienteDoGrupo';
 import {
   DndContext,
   closestCenter,
@@ -655,16 +656,14 @@ function ItemResposta({
 
 function Modal({ titulo, onClose, children }: { titulo: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-text/40 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-text/40 p-4">
       <div
         className="bc-anim-pop flex max-h-[72vh] w-full max-w-md flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-lg"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-shrink-0 items-center justify-between border-b border-border px-4 py-3">
           <h3 className="text-[14px] font-bold">{titulo}</h3>
-          <button type="button" onClick={onClose} className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-surface-2">
-            <X size={16} />
-          </button>
+          <button type="button" onClick={onClose} className="flex-shrink-0 rounded-md border border-border-strong px-2.5 py-1 text-[12px] font-semibold text-text-2 transition hover:bg-surface-2">Fechar</button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
       </div>
@@ -1198,7 +1197,7 @@ function Campo({ label, children }: { label: string; children: React.ReactNode }
  * Bloco da guia Contato. Cada seção tem faixa de cabeçalho com o ícone num chip
  * colorido e contador — só o texto em cinza não dava para distinguir os blocos.
  */
-function GuiaSecao({
+export function GuiaSecao({
   titulo,
   Icon,
   cor,
@@ -1497,6 +1496,9 @@ function ContatoGuia({
 
       {/* O nome acima é o que entra em {{nome}} nas mensagens rápidas. */}
 
+      {/* Grupo do projeto: cliente do BuildClinic vinculado (etapa, arquiteto, endereço). */}
+      {contato.ehGrupo && <ClienteDoGrupo jid={contato.chatId} nomeGrupo={contato.nome} />}
+
       {liberado('contato_etiquetas') && (
       <GuiaSecao titulo="Etiquetas" Icon={Tag} cor="var(--brand)" contador={tagsContato.length}>
         {/* Mostra apenas as pastas em que o contato está; o + abre a lista. */}
@@ -1710,7 +1712,7 @@ function ContatoGuia({
       )}
 
       {liberado('contato_propostas') && (temPropostas || propostas.length > 0) && (
-      <GuiaSecao titulo="Propostas" Icon={FileText} cor="var(--brand)" contador={propostas.length}>
+      <GuiaSecao titulo="Propostas" Icon={FileText} cor="var(--red)" contador={propostas.length}>
           {temPropostas && (
             <button
               type="button"
@@ -1735,11 +1737,11 @@ function ContatoGuia({
                   >
                     <FileText size={14} className="flex-shrink-0 text-muted" />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-[12.5px] font-semibold">
-                        {rotulo} · {brl(p.valorCentavos / 100)}
+                      <div className="break-words text-[12.5px] font-semibold leading-snug">
+                        {rotulo}{p.contatoNome ? ` · ${p.contatoNome}` : ''}
                       </div>
                       <div className="text-[10.5px] text-muted">
-                        {quando} · {p.enviadaEm ? 'Enviada' : 'Gerada'}
+                        {brl(p.valorCentavos / 100)} · {quando} · {p.enviadaEm ? 'Enviada' : 'Gerada'}
                         {!p.arquivoPath && ' · aguardando sincronizar'}
                       </div>
                     </div>

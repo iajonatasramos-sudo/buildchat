@@ -1,18 +1,19 @@
 import { MARCA } from './marca';
 
-// Credenciais do projeto Supabase (públicas — podem ir no bundle da extensão).
-// A service_role NUNCA entra aqui: ela ignora toda a RLS.
-//
-// Preencha com os valores de Settings → API do seu projeto.
+// Login único: a extensão autentica no Supabase do BuildClinic (mesmas
+// credenciais do sistema). Estas chaves são PÚBLICAS (anon) — só abrem o que
+// as regras permitem. A service_role NUNCA entra aqui.
+export const SUPABASE_URL = 'https://core.buildclinic.com.br';
+export const SUPABASE_ANON_KEY =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpYXQiOjE3ODE4MzIxMzIsImV4cCI6MTg5MzQ1NjAwMCwicm9sZSI6ImFub24iLCJpc3MiOiJzdXBhYmFzZSJ9.nnrI1vmb33bYQbrrRU3yIOS2mYl92MGrtxC9QHLhLpI';
 
-export const SUPABASE_URL = 'https://jlzgnshwzlpnaaksozur.supabase.co';
-export const SUPABASE_ANON_KEY = 'sb_publishable_SAaQ6RvdOEU4UZMnbxkpcg_COzqkDAj';
+/** Dados, sync, propostas e transcrição: tudo pela API do BuildClinic (Bearer). */
+export const API_BASE = 'https://app.buildclinic.com.br';
 
-/** Ainda não configurado? A extensão segue 100% local, sem tentar sincronizar. */
+/** Servidor sempre configurado nesta build (BuildClinic). */
 export function servidorConfigurado(): boolean {
-  return !SUPABASE_URL.includes('SEU-PROJETO') && !SUPABASE_ANON_KEY.startsWith('COLE_AQUI');
+  return true;
 }
 
-/** Painel web (Next.js) — os atalhos da extensão abrem páginas dele.
- *  O endereço vem da marca compilada (BuildChat ou Anamni). */
+/** Painel web — hoje é o ambiente Panel BuildChat dentro do BuildClinic. */
 export const PAINEL_URL = MARCA.painelUrl;

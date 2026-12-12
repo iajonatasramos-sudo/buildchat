@@ -4,7 +4,7 @@
 // para o usuário comum ela aparece sem o ✕ (e a RLS recusaria de todo jeito).
 
 import { useEffect, useState } from 'react';
-import { Folder, Trash2, X } from 'lucide-react';
+import { Folder, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import * as db from '@/lib/db';
 import { modalPastas, perfilAtual } from '@/lib/store';
@@ -81,7 +81,7 @@ export function PastasModal() {
   const admin = perfil?.papel === 'admin';
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-[66] flex items-center justify-center bg-text/40 p-4" onClick={fechar}>
+    <div className="pointer-events-auto fixed inset-0 z-[66] flex items-center justify-center bg-text/40 p-4">
       <div
         className="bc-anim-pop flex max-h-[75vh] w-full max-w-md flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-lg"
         onClick={(e) => e.stopPropagation()}
@@ -90,9 +90,7 @@ export function PastasModal() {
           <h3 className="inline-flex items-center gap-2 text-[15px] font-bold">
             <Folder size={16} className="text-brand" /> Minhas pastas
           </h3>
-          <button type="button" onClick={fechar} className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-surface-2">
-            <X size={16} />
-          </button>
+          <button type="button" onClick={fechar} className="flex-shrink-0 rounded-md border border-border-strong px-2.5 py-1 text-[12px] font-semibold text-text-2 transition hover:bg-surface-2">Fechar</button>
         </div>
 
         {/* Criar */}

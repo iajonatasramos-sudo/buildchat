@@ -1,13 +1,14 @@
-// Entrar / criar conta da clínica + estado da conta na barra do topo.
+// Entrar com a conta do BuildClinic (login único) + estado da conta na barra do topo.
 
 import { useEffect, useState } from 'react';
 import {
-  AlertCircle, ArrowRight, Building2, Check, Eye, EyeOff, Loader2, Lock, LogOut,
-  Mail, ShieldAlert, ShieldCheck, User, X, Zap,
+  AlertCircle, ArrowRight, Eye, EyeOff, Loader2, Lock, LogOut,
+  Mail, ShieldAlert, ShieldCheck, Zap,
 } from 'lucide-react';
 import { cn, emPx } from '@/lib/utils';
 import { ALTURA_TOPBAR } from './TopBar';
-import { avaliarLicenca, cadastrar, carregarPerfil, entrar, sair, type Perfil } from '@/lib/auth';
+import { avaliarLicenca, carregarPerfil, entrar, entrarPeloBuildclinicDetalhe, pedirLoginPeloSite, sair, type Perfil } from '@/lib/auth';
+import { API_BASE } from '@/lib/config';
 import { servidorConfigurado } from '@/lib/config';
 import { modalConta, perfilAtual } from '@/lib/store';
 import { fotosDosContatos, getInfoConta } from '@/lib/wa';
@@ -132,28 +133,41 @@ export function ContaBotao() {
   );
 }
 
-/** Modal de entrar / criar conta. */
+/** Modal de entrar (login único: a conta é a do BuildClinic). */
 export function ContaModal() {
-  const [aba, setAba] = useState<'entrar' | 'criar'>('entrar');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [verSenha, setVerSenha] = useState(false);
-  const [empresa, setEmpresa] = useState('');
-  const [nome, setNome] = useState('');
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
   const fechar = () => modalConta.set(false);
-  const criando = aba === 'criar';
-  const podeEnviar =
-    !carregando && /\S+@\S+\.\S+/.test(email) && senha.length >= 6 &&
-    (!criando || (empresa.trim().length > 1 && nome.trim().length > 1));
+  const podeEnviar = !carregando && /\S+@\S+\.\S+/.test(email) && senha.length >= 6;
+
+  async function usarSessaoDoSite() {
+    setErro(null);
+    setCarregando(true);
+    await pedirLoginPeloSite();
+    const r = await entrarPeloBuildclinicDetalhe(true);
+    const perfil = r.ok ? await carregarPerfil() : null;
+    perfilAtual.set(perfil);
+    setCarregando(false);
+    if (!perfil) {
+      // Abre o BuildClinic: o script da extensão na página pede a sessão ao
+      // próprio site e esta aba entra sozinha (chrome.storage.onChanged no App).
+      window.open(`${API_BASE}/panel-buildchat`, '_blank');
+      setErro(`Abri o BuildClinic numa aba. Se você já está logado lá, esta tela fecha sozinha em alguns segundos; senão, entre no sistema. (${r.ok ? 'perfil' : r.motivo})`);
+      return;
+    }
+    fechar();
+    toast.success(`Bem-vindo, ${perfil.nome.split(' ')[0]}.`);
+  }
 
   async function enviar() {
     if (!podeEnviar) return;
     setErro(null);
     setCarregando(true);
-    const res = criando ? await cadastrar(empresa, nome, email, senha) : await entrar(email, senha);
+    const res = await entrar(email, senha);
     if (!res.ok) {
       setErro(res.erro);
       setCarregando(false);
@@ -162,19 +176,19 @@ export function ContaModal() {
     const perfil = await carregarPerfil();
     perfilAtual.set(perfil);
     setCarregando(false);
+    if (!perfil) {
+      setErro('Sua conta não tem acesso ao Panel BuildChat. Fale com o administrador do BuildClinic.');
+      return;
+    }
     fechar();
-    toast.success(
-      perfil
-        ? `Bem-vindo, ${perfil.nome.split(' ')[0]}.`
-        : 'Conta criada. Confirme o e-mail e entre — sua clínica será criada no primeiro login.',
-    );
+    toast.success(`Bem-vindo, ${perfil.nome.split(' ')[0]}.`);
   }
 
   return (
     <div
       className="pointer-events-auto fixed inset-x-0 bottom-0 z-[70] flex items-center justify-center bg-text/50 p-4 backdrop-blur-[2px]"
       style={{ top: emPx(ALTURA_TOPBAR) }}
-      onClick={fechar}
+      
     >
       <div
         className="bc-anim-pop flex max-h-full w-full max-w-[380px] flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-lg"
@@ -183,40 +197,31 @@ export function ContaModal() {
       >
         {/* Cabeçalho com a marca */}
         <div className="relative flex-shrink-0 overflow-hidden px-5 pb-3.5 pt-4" style={{ background: 'linear-gradient(135deg, var(--brand) 0%, var(--brand-400) 100%)' }}>
-          <button
-            type="button"
-            onClick={fechar}
-            className="absolute right-3 top-3 grid h-7 w-7 place-items-center rounded-md text-white/70 transition hover:bg-white/15 hover:text-white"
-          >
-            <X size={15} />
-          </button>
+          <button type="button" onClick={fechar} className="absolute right-3 top-3 rounded-md border border-white/40 px-2.5 py-1 text-[12px] font-semibold text-white transition hover:bg-white/15">Fechar</button>
           <div className="mb-2.5 inline-flex items-center gap-1.5 rounded-md bg-white/15 px-2 py-1 text-[11px] font-bold text-white">
             <Zap size={12} /> {MARCA.nome}
           </div>
           <h3 className="text-[19px] font-extrabold leading-tight tracking-tight text-white">
-            {criando ? 'Criar conta da clínica' : 'Entrar na sua conta'}
+            Entrar com sua conta do BuildClinic
           </h3>
           <p className="mt-1 text-[12px] leading-snug text-white/80">
-            {criando
-              ? '14 dias grátis, sem cartão de crédito.'
-              : 'Entre com o e-mail e a senha que a clínica cadastrou para você.'}
+            Use o mesmo e-mail e senha do sistema BuildClinic.
           </p>
         </div>
 
-        {/* Alternância */}
-        <div className="flex flex-shrink-0 gap-0.5 border-b border-border bg-surface-2 p-1">
-          <Aba ativa={!criando} onClick={() => { setAba('entrar'); setErro(null); }}>Já tenho conta</Aba>
-          <Aba ativa={criando} onClick={() => { setAba('criar'); setErro(null); }}>Criar clínica</Aba>
-        </div>
-
         <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-4">
-          {criando && (
-            <>
-              <Campo label="Nome da clínica" Icone={Building2} valor={empresa} onChange={setEmpresa} placeholder="Clínica Carvalho" autoFoco />
-              <Campo label="Seu nome" Icone={User} valor={nome} onChange={setNome} placeholder="Dra. Kelly Carvalho" />
-            </>
-          )}
-          <Campo label="E-mail" Icone={Mail} valor={email} onChange={setEmail} tipo="email" placeholder="voce@clinica.com.br" autoFoco={aba === 'entrar'} />
+          <button
+            type="button"
+            onClick={usarSessaoDoSite}
+            disabled={carregando}
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-brand px-3 py-2.5 text-[13px] font-bold text-brand transition hover:bg-brand hover:text-white disabled:opacity-40"
+          >
+            <Zap size={14} /> Usar meu login do BuildClinic
+          </button>
+          <div className="flex items-center gap-2 text-[10.5px] text-muted">
+            <span className="h-px flex-1 bg-border" /> ou e-mail e senha <span className="h-px flex-1 bg-border" />
+          </div>
+          <Campo label="E-mail" Icone={Mail} valor={email} onChange={setEmail} tipo="email" placeholder="voce@buildclinic.com.br" autoFoco />
           <Campo
             label="Senha"
             Icone={Lock}
@@ -240,23 +245,9 @@ export function ContaModal() {
             className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-brand px-3 py-2.5 text-[13.5px] font-bold text-white shadow-md transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {carregando ? <Loader2 size={15} className="animate-spin" /> : null}
-            {criando ? 'Começar teste grátis' : 'Entrar'}
-            {!carregando && aba === 'entrar' && <ArrowRight size={15} />}
+            Entrar
+            {!carregando && <ArrowRight size={15} />}
           </button>
-
-          {criando && (
-            <ul className="space-y-1.5 pt-0.5">
-              {[
-                'Mensagens rápidas e pastas em todos os seus computadores',
-                'Acervo compartilhado com a equipe da clínica',
-                'Suas conversas nunca saem do seu computador',
-              ].map((t) => (
-                <li key={t} className="flex items-start gap-1.5 text-[11.5px] leading-snug text-text-2">
-                  <Check size={13} className="mt-px flex-shrink-0 text-success" /> {t}
-                </li>
-              ))}
-            </ul>
-          )}
         </div>
 
         <div className="flex flex-shrink-0 items-center gap-1.5 border-t border-border bg-surface-2 px-4 py-2 text-[10.5px] text-muted">
@@ -265,21 +256,6 @@ export function ContaModal() {
         </div>
       </div>
     </div>
-  );
-}
-
-function Aba({ ativa, onClick, children }: { ativa: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        'flex-1 rounded-md px-2.5 py-1.5 text-[12px] font-bold transition',
-        ativa ? 'bg-surface text-brand shadow-sm' : 'text-muted hover:text-text-2',
-      )}
-    >
-      {children}
-    </button>
   );
 }
 

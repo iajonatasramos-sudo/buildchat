@@ -96,17 +96,30 @@ export function montarMenus() {
     });
   };
 
+  // Junta os nós adicionados e processa uma vez por frame. Lista de conversas
+  // e painel de mensagens (#pane-side / #main) nunca contêm os menus flutuantes
+  // do WhatsApp (eles nascem em portal na raiz) — não vale varrer o subtree deles.
+  let pendentes: HTMLElement[] = [];
+  let agendado = 0;
   const obs = new MutationObserver((mudancas) => {
     for (const m of mudancas) {
-      for (const no of m.addedNodes) {
-        if (!(no instanceof HTMLElement)) continue;
+      for (const no of m.addedNodes) if (no instanceof HTMLElement) pendentes.push(no);
+    }
+    if (agendado || pendentes.length === 0) return;
+    agendado = requestAnimationFrame(() => {
+      agendado = 0;
+      const lote = pendentes;
+      pendentes = [];
+      for (const no of lote) {
+        if (!no.isConnected) continue;
         conferir(no);
+        if (no.closest('#pane-side, #main')) continue;
         // O menu pode nascer dentro de um invólucro recém-adicionado.
         for (const filho of no.querySelectorAll<HTMLElement>('div')) {
           if (filho.childElementCount > 1) conferir(filho);
         }
       }
-    }
+    });
   });
   obs.observe(document.body, { childList: true, subtree: true });
 

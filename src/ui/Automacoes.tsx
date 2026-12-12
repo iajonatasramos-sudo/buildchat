@@ -550,11 +550,11 @@ function Webhook() {
 // ── Modal largo (o editor não cabe na gaveta) ──
 function ModalLargo({ titulo, onFechar, children }: { titulo: string; onFechar: () => void; children: React.ReactNode }) {
   return (
-    <div className="pointer-events-auto fixed inset-0 z-[75] flex items-center justify-center bg-text/50 p-4" onClick={onFechar}>
+    <div className="pointer-events-auto fixed inset-0 z-[75] flex items-center justify-center bg-text/50 p-4">
       <div className="bc-anim-pop flex max-h-[90vh] w-full max-w-[640px] flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-lg" onClick={(e) => e.stopPropagation()}>
         <div className="flex flex-shrink-0 items-center justify-between border-b border-border bg-surface-2 px-4 py-3">
           <h3 className="inline-flex items-center gap-1.5 text-[14px] font-bold"><Bot size={15} className="text-brand" /> {titulo}</h3>
-          <button type="button" onClick={onFechar} className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-surface"><X size={16} /></button>
+          <button type="button" onClick={onFechar} className="flex-shrink-0 rounded-md border border-border-strong px-2.5 py-1 text-[12px] font-semibold text-text-2 transition hover:bg-surface-2">Fechar</button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
       </div>

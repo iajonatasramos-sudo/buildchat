@@ -5,7 +5,7 @@
 // (`db.podeMexerNoAgendamento`, e a RLS confere de novo no servidor).
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Loader2, Trash2, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Loader2, Trash2 } from 'lucide-react';
 import { cn, emPx, formatarTelefone } from '@/lib/utils';
 import * as db from '@/lib/db';
 import { modalAgenda, perfilAtual } from '@/lib/store';
@@ -176,9 +176,7 @@ export function AgendaModal() {
         >
           Novo
         </button>
-        <button type="button" onClick={fechar} title="Fechar agenda" className="grid h-7 w-7 flex-shrink-0 place-items-center rounded-md text-muted hover:bg-surface-2">
-          <X size={16} />
-        </button>
+        <button type="button" onClick={fechar} className="flex-shrink-0 rounded-md border border-border-strong px-2.5 py-1 text-[12px] font-semibold text-text-2 transition hover:bg-surface-2">Fechar</button>
       </div>
 
       {/* Filtros: etiqueta, atrasadas e busca no texto da atividade. */}
@@ -520,13 +518,11 @@ export function EditorAgendamento({
   const campo = 'w-full rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-[12.5px] outline-none focus:border-brand';
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-[68] flex items-center justify-center bg-text/40 p-4" onClick={onFechar}>
+    <div className="pointer-events-auto fixed inset-0 z-[68] flex items-center justify-center bg-text/40 p-4">
       <div className="bc-anim-pop w-full max-w-sm rounded-xl border border-border bg-surface p-4 shadow-lg" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between">
           <h3 className="text-[14px] font-bold">{existente ? 'Compromisso' : 'Novo compromisso'}</h3>
-          <button type="button" onClick={onFechar} className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-surface-2">
-            <X size={15} />
-          </button>
+          <button type="button" onClick={onFechar} className="flex-shrink-0 rounded-md border border-border-strong px-2.5 py-1 text-[12px] font-semibold text-text-2 transition hover:bg-surface-2">Fechar</button>
         </div>
 
         {/* Contato vinculado: mostra o escolhido, ou deixa procurar um. */}

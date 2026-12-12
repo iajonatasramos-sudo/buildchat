@@ -194,18 +194,16 @@ export async function getContatoAtivo(): Promise<ContatoAtivo | null> {
 export function observarConversa(cb: (c: ContatoAtivo | null) => void): () => void {
   listenersContato.add(cb);
   let ultimoTitulo: string | null = DOM.getActiveChatTitle();
-  const obs = new MutationObserver(() => {
+  const parar = aoMudarDom(() => {
     const t = DOM.getActiveChatTitle();
     if (t !== ultimoTitulo) {
       ultimoTitulo = t;
       getContatoAtivo().then(cb);
     }
-  });
-  const raiz = document.querySelector('#app') ?? document.body;
-  obs.observe(raiz, { childList: true, subtree: true });
+  }, 250);
   return () => {
     listenersContato.delete(cb);
-    obs.disconnect();
+    parar();
   };
 }
 
@@ -232,6 +230,7 @@ export async function listarChats(): Promise<ChatResumo[]> {
 }
 
 import { migrarChavesWa } from './db';
+import { aoMudarDom } from './dom';
 
 let reconciliou = false;
 /**
@@ -329,6 +328,32 @@ async function esperarElemento<T>(fn: () => T | null | undefined, tentativas: nu
 }
 
 /**
+ * Botão verde de enviar da pré-visualização do anexo. O WhatsApp troca ícone e
+ * estrutura com frequência: tenta o ícone (qualquer variante "send"), o rótulo
+ * (Send/Enviar) e, entre os candidatos visíveis, fica com o ÚLTIMO — a prévia é
+ * desenhada por cima da conversa, depois do botão da caixa de mensagem.
+ */
+function botaoEnviarDaPrevia(): HTMLElement | null {
+  const clicavel = (el: Element | null) => (el?.closest('button, [role="button"]') as HTMLElement | null) ?? null;
+  const visivel = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && !el.closest('[aria-hidden="true"]');
+  };
+  const candidatos = new Set<HTMLElement>();
+  document.querySelectorAll('span[data-icon*="send" i]').forEach((el) => {
+    const c = clicavel(el);
+    if (c) candidatos.add(c);
+  });
+  for (const rot of ['Send', 'Enviar']) {
+    document.querySelectorAll<HTMLElement>(`button[aria-label="${rot}"], [role="button"][aria-label="${rot}"]`).forEach((el) => candidatos.add(el));
+  }
+  const lista = [...candidatos].filter(visivel);
+  // Prefere o que está fora da caixa de mensagem da conversa (#main footer).
+  const daPrevia = lista.filter((el) => !el.closest('#main footer'));
+  return daPrevia.at(-1) ?? lista.at(-1) ?? null;
+}
+
+/**
  * Fallback sem WPP: anexa o arquivo pelo próprio fluxo do WhatsApp
  * (botão + → input de arquivo → enviar na pré-visualização).
  */
@@ -362,15 +387,7 @@ async function enviarMidiaPorDom(dataUrl: string, mime: string | null, nome: str
   input.files = dt.files;
   input.dispatchEvent(new Event('change', { bubbles: true }));
 
-  const btnEnviar = await esperarElemento(
-    () =>
-      document.querySelector<HTMLElement>('div[role="dialog"] span[data-icon="send"]')?.closest('button') ||
-      document.querySelector<HTMLElement>('div[role="dialog"] span[data-icon="wds-ic-send-filled"]')?.closest('button') ||
-      document.querySelector<HTMLElement>('span[data-icon="wds-ic-send-filled"]')?.closest('button') ||
-      document.querySelector<HTMLElement>('span[data-icon="send"]')?.closest('button'),
-    40,
-    250,
-  );
+  const btnEnviar = await esperarElemento(botaoEnviarDaPrevia, 40, 250);
   if (!btnEnviar) throw new Error('Botão de enviar da pré-visualização não encontrado.');
   btnEnviar.click();
   await aguardar(600);
@@ -462,6 +479,17 @@ export async function enviarArquivo(
     console.warn('[BuildChat] anexar arquivo falhou:', e);
     return { ok: false, erro: e?.message ?? 'Não consegui anexar o arquivo.' };
   }
+}
+
+/** Envia um documento para um chat específico (número ou grupo), sem precisar abri-lo. */
+export async function enviarArquivoPara(chatId: string, blob: Blob, nome: string, legenda?: string): Promise<void> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result));
+    fr.onerror = () => reject(fr.error);
+    fr.readAsDataURL(blob);
+  });
+  await chamar('sendFile', { chatId, dataUrl, tipo: 'documento', mime: blob.type || 'application/pdf', nome, legenda: legenda || null }, 90000);
 }
 
 export async function enviarMidia(

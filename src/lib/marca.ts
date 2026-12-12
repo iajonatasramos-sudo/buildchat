@@ -39,8 +39,9 @@ export const MARCAS: Record<IdMarca, Marca> = {
     nome: 'BuildChat',
     nomeNaLoja: 'BuildChat - Gestão de leads e pacientes no WhatsApp',
     descricao: 'Otimize o atendimento com mensagens rápidas, etiquetas e CRM direto no WhatsApp Web.',
-    painelUrl: 'https://chat.buildclinic.com.br',
-    dominios: ['https://app.buildclinic.com.br/*'],
+    // Painel = ambiente Panel BuildChat dentro do BuildClinic; core = Supabase (login único).
+    painelUrl: 'https://app.buildclinic.com.br/panel-buildchat',
+    dominios: ['https://app.buildclinic.com.br/*', 'https://core.buildclinic.com.br/*'],
     recursos: { propostas: true, transcricao: true, automacoes: true },
     etiquetasAgenda: [
       { nome: 'Follow-up', cor: '#2563EB' },

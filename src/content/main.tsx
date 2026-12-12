@@ -7,7 +7,9 @@ import { montarTranscricao } from './transcrever';
 import { montarNomes } from './nomes';
 import { montarApagadas } from './apagadas';
 import { montarMenus } from './menus';
+import { montarCamadas } from './camadas';
 import { TopBar, ALTURA_TOPBAR } from '@/ui/TopBar';
+import { PonteAviso } from '@/ui/PonteAviso';
 import { HeaderBar } from '@/ui/HeaderBar';
 import { injetarBridge } from '@/lib/wa';
 import { getSettings } from '@/lib/db';
@@ -15,6 +17,7 @@ import { gavetaAberta, LARGURA_TRILHO, modalConta, perfilAtual, tema } from '@/l
 import { MARCA } from '@/lib/marca';
 import { servidorConfigurado } from '@/lib/config';
 import '@/styles/tokens.css';
+import { aoMudarDom } from '@/lib/dom';
 
 declare global {
   interface Window {
@@ -112,6 +115,11 @@ function montarTopBar() {
   host.style.cssText = `position:fixed;top:0;left:0;right:0;height:${ALTURA_TOPBAR}px;z-index:2147483001;`;
   document.body.appendChild(host);
   createRoot(criarRaiz(host)).render(<TopBar />);
+  // Aviso de ponte desconectada (pede pra atualizar a página).
+  const hostAviso = document.createElement('div');
+  hostAviso.id = 'buildchat2-ponte-aviso';
+  document.body.appendChild(hostAviso);
+  createRoot(criarRaiz(hostAviso)).render(<PonteAviso />);
 }
 
 // ── Botão ⚡ DENTRO da barra de escrever, ao lado do microfone ──────────────
@@ -166,8 +174,7 @@ function montarBotaoCompose() {
   };
 
   garantir();
-  const obs = new MutationObserver(() => garantir());
-  obs.observe(document.body, { childList: true, subtree: true });
+  aoMudarDom(garantir, 400);
 }
 
 // ── Barra de funções no cabeçalho da conversa ───────────────────────────────
@@ -191,8 +198,7 @@ function montarHeaderBar() {
     createRoot(container).render(<HeaderBar />);
   };
   garantir();
-  const obs = new MutationObserver(() => garantir());
-  obs.observe(document.body, { childList: true, subtree: true });
+  aoMudarDom(garantir, 400);
 }
 
 function montarUi() {
@@ -211,6 +217,7 @@ function montarUi() {
   montarNomes();
   montarApagadas();
   montarMenus();
+  montarCamadas();
 
   observarTemaEscolhido();
   detectarTema();

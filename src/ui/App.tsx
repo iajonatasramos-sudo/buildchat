@@ -2,7 +2,7 @@
 // do Saleschat, picker "/" e configurações (webhook / caractere de atalho).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookUser, Bot, Loader2, Smartphone, User, Webhook, X, Zap } from 'lucide-react';
+import { BookUser, Bot, Loader2, Smartphone, User, Webhook, Zap } from 'lucide-react';
 import { cn, emPx } from '@/lib/utils';
 import * as db from '@/lib/db';
 import { iniciarMotor } from '@/lib/automacoes/motor';
@@ -26,7 +26,7 @@ import { PastasModal } from './Pastas';
 import { AgendaModal } from './Agenda';
 import { WebhookModal } from './Webhook';
 import { modalAgenda, modalWebhook, progressoExecucao, type ProgressoExecucao, gavetaAberta, menuHeader, modalAnotacoes, modalConfiguracoes, modalConta, modalPastas, modalProposta, perfilAtual, pastasAtivas, type MenuHeader, abaGaveta, pedirContaWhatsapp, LARGURA_TRILHO } from '@/lib/store';
-import { carregarPerfil, observarSessao, trocarSenha } from '@/lib/auth';
+import { carregarPerfil, consumirSessaoEntregue, entrarPeloBuildclinic, observarSessao, trocarSenha } from '@/lib/auth';
 import { agendar, iniciarSyncPeriodico, nomesDasMinhasEquipes, sincronizar } from '@/lib/sync';
 import { toast, Toaster } from './toast';
 
@@ -94,8 +94,43 @@ export function App() {
   useEffect(() => perfilAtual.subscribe(setPerfilLocal), []);
   const [perfilResolvido, setPerfilResolvido] = useState(false);
   useEffect(() => {
-    carregarPerfil().then(() => setPerfilResolvido(true));
+    // Sem conta: tenta a sessão do BuildClinic deste navegador antes de pedir login.
+    carregarPerfil()
+      .then(async (p) => {
+        if (!p && (await entrarPeloBuildclinic())) perfilAtual.set(await carregarPerfil());
+      })
+      .finally(() => setPerfilResolvido(true));
   }, []);
+  // Enquanto sem conta: se a pessoa entrar no BuildClinic depois, a extensão percebe.
+  useEffect(() => {
+    if (perfil) return;
+    const tentar = async () => {
+      if (perfilAtual.get()) return;
+      if (await entrarPeloBuildclinic()) {
+        const p = await carregarPerfil();
+        perfilAtual.set(p);
+        if (p) modalConta.set(false);
+      }
+    };
+    const i = window.setInterval(tentar, 60_000);
+    const aoVoltar = () => document.visibilityState === 'visible' && void tentar();
+    document.addEventListener('visibilitychange', aoVoltar);
+    // A página do BuildClinic entregou uma sessão (site-bridge.js): entra na hora.
+    const aoEntregar = async (mud: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area !== 'local' || !mud.bc2_sso_entregue?.newValue || perfilAtual.get()) return;
+      if (await consumirSessaoEntregue()) {
+        const p = await carregarPerfil();
+        perfilAtual.set(p);
+        if (p) modalConta.set(false);
+      }
+    };
+    chrome.storage.onChanged.addListener(aoEntregar);
+    return () => {
+      window.clearInterval(i);
+      document.removeEventListener('visibilitychange', aoVoltar);
+      chrome.storage.onChanged.removeListener(aoEntregar);
+    };
+  }, [perfil]);
   useEffect(() => {
     if (!servidorConfigurado() || !perfilResolvido || perfil) return;
     if (aberto) gavetaAberta.set(false);
@@ -394,6 +429,28 @@ function SettingsModal({
     }
   }
 
+  const [importando, setImportando] = useState(false);
+  const inputBackup = useRef<HTMLInputElement>(null);
+  async function importarBackup(file: File) {
+    setImportando(true);
+    try {
+      const dados = JSON.parse(await file.text());
+      const r = await db.importarBackup(dados);
+      const partes = [
+        `${r.pastas} pasta(s) nova(s)` + (r.pastasCasadas ? ` (${r.pastasCasadas} já existiam)` : ''),
+        `${r.vinculos} vínculo(s)`, `${r.categorias} categoria(s)`, `${r.respostas} mensagem(ns) rápida(s)`,
+        `${r.anotacoes} anotação(ões)`, `${r.fichas} ficha(s)`,
+      ];
+      if (r.midiasSemArquivo) partes.push(`${r.midiasSemArquivo} mídia(s) sem arquivo — reanexe nas mensagens`);
+      if (r.propostasIgnoradas) partes.push(`${r.propostasIgnoradas} proposta(s) antiga(s) ignorada(s)`);
+      toast.success(`Backup importado: ${partes.join(', ')}. A página vai recarregar.`);
+      setTimeout(() => window.location.reload(), 2500);
+    } catch (e) {
+      toast.error('Não consegui importar: ' + (e instanceof Error ? e.message : String(e)));
+      setImportando(false);
+    }
+  }
+
   const TEMAS: { valor: Settings['tema']; rotulo: string }[] = [
     { valor: 'auto', rotulo: 'Automático' },
     { valor: 'claro', rotulo: 'Claro' },
@@ -402,16 +459,14 @@ function SettingsModal({
   ];
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-[60] flex items-center justify-center bg-text/40 p-4" onClick={onClose}>
+    <div className="pointer-events-auto fixed inset-0 z-[60] flex items-center justify-center bg-text/40 p-4">
       <div
         className="bc-anim-pop flex w-full max-w-md flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-lg"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <h3 className="text-[14px] font-bold">Configurações</h3>
-          <button type="button" onClick={onClose} className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-surface-2">
-            <X size={16} />
-          </button>
+          <button type="button" onClick={onClose} className="flex-shrink-0 rounded-md border border-border-strong px-2.5 py-1 text-[12px] font-semibold text-text-2 transition hover:bg-surface-2">Fechar</button>
         </div>
         <div className="space-y-3 p-4">
           <MinhaConta />
@@ -467,6 +522,26 @@ function SettingsModal({
               className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-[12px] font-semibold transition hover:border-brand hover:text-brand disabled:opacity-60"
             >
               {exportando ? 'Exportando…' : 'Exportar backup (JSON)'}
+            </button>
+            <input
+              ref={inputBackup}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f) void importarBackup(f);
+              }}
+            />
+            <button
+              type="button"
+              title="Traz pastas, mensagens rápidas, anotações e fichas de um backup JSON (desta ou da versão antiga) e envia para o servidor. Não duplica o que já existe."
+              onClick={() => inputBackup.current?.click()}
+              disabled={importando}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-[12px] font-semibold transition hover:border-brand hover:text-brand disabled:opacity-60"
+            >
+              {importando ? 'Importando…' : 'Importar backup (JSON)'}
             </button>
             <button
               type="button"
@@ -617,7 +692,7 @@ function BannerExecucao() {
       setPos({ left: emPx(r.left), top: emPx(topo + 8), width: emPx(r.width) });
     };
     medir();
-    const i = window.setInterval(medir, 500);
+    const i = window.setInterval(medir, 1000);
     window.addEventListener('resize', medir);
     return () => {
       window.clearInterval(i);

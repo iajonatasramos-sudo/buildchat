@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "BuildChat - Gestão de leads e pacientes no WhatsApp",
   "description": "Otimize o atendimento com mensagens rápidas, etiquetas e CRM direto no WhatsApp Web.",
-  "version": "1.0.0",
+  "version": "1.6.0",
   "action": {
     "default_icon": "icons/icon128.png",
     "default_title": "BuildChat"
@@ -36,18 +36,29 @@
       ],
       "run_at": "document_start",
       "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://app.buildclinic.com.br/*"
+      ],
+      "js": [
+        "site-bridge.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "permissions": [
     "storage",
     "unlimitedStorage",
     "alarms",
-    "tabs"
+    "tabs",
+    "cookies"
   ],
   "host_permissions": [
     "https://web.whatsapp.com/*",
     "https://*.supabase.co/*",
-    "https://app.buildclinic.com.br/*"
+    "https://app.buildclinic.com.br/*",
+    "https://core.buildclinic.com.br/*"
   ],
   "web_accessible_resources": [
     {

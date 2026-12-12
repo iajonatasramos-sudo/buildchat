@@ -6,7 +6,7 @@
 // envios (útil para descobrir por que o outro lado não recebeu).
 
 import { useCallback, useEffect, useState } from 'react';
-import { Check, ChevronDown, Loader2, Webhook as IconeWebhook, X } from 'lucide-react';
+import { Check, ChevronDown, Loader2, Webhook as IconeWebhook } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { modalWebhook } from '@/lib/store';
 import {
@@ -116,7 +116,7 @@ export function WebhookModal() {
   if (!cfg) return null;
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-[67] flex items-center justify-center bg-text/50 p-4" onClick={fechar}>
+    <div className="pointer-events-auto fixed inset-0 z-[67] flex items-center justify-center bg-text/50 p-4">
       <div
         className="bc-anim-pop flex max-h-[86vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-lg"
         onClick={(e) => e.stopPropagation()}
@@ -130,9 +130,7 @@ export function WebhookModal() {
               Envie os dados do contato para outro sistema assim que a mensagem chegar.
             </p>
           </div>
-          <button type="button" onClick={fechar} className="grid h-7 w-7 flex-shrink-0 place-items-center rounded-md text-muted hover:bg-surface-2">
-            <X size={16} />
-          </button>
+          <button type="button" onClick={fechar} className="flex-shrink-0 rounded-md border border-border-strong px-2.5 py-1 text-[12px] font-semibold text-text-2 transition hover:bg-surface-2">Fechar</button>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">

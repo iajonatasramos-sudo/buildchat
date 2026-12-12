@@ -20,6 +20,9 @@ function exigirLogin(): boolean {
 }
 import { alternarFixado, getContatoAtivo, observarConversa } from '@/lib/wa';
 import { toast } from './toast';
+import { FechamentoBotoes } from './Fechamento';
+import { meusRecursos } from '@/lib/acessos';
+import type { ContatoAtivo } from '@/lib/types';
 
 const LARGURA_MENU = 320;
 
@@ -39,6 +42,16 @@ export function HeaderBar() {
   const [notas, setNotas] = useState(0);
   // Quantas mensagens apagadas foram capturadas nesta conversa.
   const [apagadas, setApagadas] = useState(0);
+  // Conversa aberta (pra os botões de fechamento) e se a função está liberada.
+  const [contato, setContato] = useState<ContatoAtivo | null>(null);
+  const [vendasLiberado, setVendasLiberado] = useState(false);
+  useEffect(() => {
+    const carregar = () => meusRecursos().then((m) => setVendasLiberado(!!m.contato_vendas));
+    carregar();
+    const onChange = (m: Record<string, unknown>) => { if ('bc2_acessos' in m) carregar(); };
+    chrome.storage.onChanged.addListener(onChange as any);
+    return () => chrome.storage.onChanged.removeListener(onChange as any);
+  }, []);
 
   useEffect(() => {
     let chatId: string | null = null;
@@ -60,10 +73,12 @@ export function HeaderBar() {
     };
     getContatoAtivo().then((c) => {
       chatId = c?.chatId ?? null;
+      setContato(c ?? null);
       atualizar();
     });
     const parar = observarConversa((c) => {
       chatId = c?.chatId ?? null;
+      setContato(c ?? null);
       atualizar();
     });
     const onChange = (changes: Record<string, unknown>) => {
@@ -87,6 +102,12 @@ export function HeaderBar() {
 
   return (
     <div className="flex items-center gap-0.5 pr-1">
+      {/* Fechamento (Sales): Enviar ao Closer / Venda realizada — no lugar das etiquetas do WhatsApp. */}
+      {vendasLiberado && contato && !contato.ehGrupo && !contato.chatId.startsWith('wa:') && (
+        <span className="mr-1.5 flex items-center border-r border-border pr-1.5">
+          <FechamentoBotoes contato={contato} compacto />
+        </span>
+      )}
       <Botao titulo="Pastas desta conversa" onClick={(e) => abrir('etiquetas', e)}>
         <span className="relative">
           <FolderInput size={18} />

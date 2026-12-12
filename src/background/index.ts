@@ -1,5 +1,6 @@
 
-import { CABECALHO_SEGREDO } from '@/lib/marca';// Service worker — roteia eventos da extensão para o webhook configurado.
+import { CABECALHO_SEGREDO } from '@/lib/marca';
+import { API_BASE } from '@/lib/config';// Service worker — roteia eventos da extensão para o webhook configurado.
 
 type MsgWebhook = { type: 'bc:webhook'; event: string; payload: unknown };
 
@@ -33,8 +34,50 @@ chrome.runtime.onMessage.addListener((msg: MsgWebhook, _sender, sendResponse) =>
   return true; // resposta assíncrona
 });
 
-chrome.runtime.onInstalled.addListener(() => {
-  console.log('[BuildChat] instalado.');
+// Login automático: se o navegador está logado no BuildClinic, o servidor emite
+// uma sessão própria para a extensão. Só o service worker leva o cookie do site
+// (o content script roda com a origem do WhatsApp). Sem import() dinâmico aqui:
+// o Chrome proíbe import() em service worker.
+type MsgSso = { type: 'bc:sso' };
+chrome.runtime.onMessage.addListener((msg: MsgSso, _sender, sendResponse) => {
+  if (msg?.type !== 'bc:sso') return;
+  (async () => {
+    try {
+      // O Chrome não manda cookie SameSite em pedido da extensão: lê o login do
+      // site (cookies sb-*) e manda num cabeçalho.
+      const url = `${API_BASE}/`;
+      const doSite = (await chrome.cookies.getAll({ url })).filter((c) => c.name.startsWith('sb-')).map((c) => ({ name: c.name, value: c.value }));
+      const res = await fetch(`${API_BASE}/api/buildchat/sessao-web`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: doSite.length ? { 'X-BC-Web-Cookies': JSON.stringify(doSite) } : {},
+      });
+      const r = await res.json().catch(() => ({ ok: false, erro: `http_${res.status}` }));
+      // Servidor renovou o login do site (token vencido): regrava pra o site seguir logado.
+      const site = r?.cookiesSite as { gravar: { name: string; value: string }[]; apagar: string[] } | null | undefined;
+      if (site) {
+        const expirationDate = Math.floor(Date.now() / 1000) + 400 * 24 * 3600;
+        for (const c of site.gravar) await chrome.cookies.set({ url, name: c.name, value: c.value, path: '/', sameSite: 'lax', expirationDate });
+        for (const n of site.apagar) await chrome.cookies.remove({ url, name: n });
+      }
+      sendResponse({ ok: !!r?.ok, access_token: r?.access_token, refresh_token: r?.refresh_token, erro: r?.erro });
+    } catch (e: any) {
+      sendResponse({ ok: false, erro: e?.message ?? 'rede' });
+    }
+  })();
+  return true;
+});
+
+chrome.runtime.onInstalled.addListener((detalhes) => {
+  console.log('[BuildChat] instalado:', detalhes.reason);
+  // O Chrome não reinjeta o script da página em abas já abertas depois de uma
+  // atualização — a ponte com o WhatsApp ficaria "compat." até um F5. Então
+  // recarregamos as abas do WhatsApp Web na hora.
+  if (detalhes.reason === 'update' || detalhes.reason === 'install') {
+    chrome.tabs.query({ url: 'https://web.whatsapp.com/*' }, (abas) => {
+      for (const aba of abas) if (aba.id) chrome.tabs.reload(aba.id, {}, () => void chrome.runtime.lastError);
+    });
+  }
 });
 
 // ── Automações ──────────────────────────────────────────────────────────────

@@ -559,17 +559,23 @@ export async function obterProposta(id: string): Promise<PropostaSalva | null> {
   return (await mapaPropostas())[id] ?? null;
 }
 
-/** Guarda a proposta recém-gerada (PDF local) e enfileira o envio ao servidor. */
+/**
+ * Guarda a proposta recém-gerada. Com `servidor` (o id que a API do BuildClinic
+ * devolveu ao gerar), ela já está salva lá ligada ao contato — aqui só fica o
+ * registro + um cache do PDF para reenviar sem baixar. Sem `servidor` (caminho
+ * antigo), enfileira o envio.
+ */
 export async function registrarProposta(
   dados: Pick<PropostaSalva, 'remoteJid' | 'contatoNome' | 'tipo' | 'valorCentavos'>,
   pdf: Blob,
+  servidor?: { id: string } | null,
 ): Promise<PropostaSalva> {
-  const id = crypto.randomUUID();
+  const id = servidor?.id ?? crypto.randomUUID();
   await set(chavePdf(id), { dataUrl: await blobParaDataUrl(pdf), mime: 'application/pdf', nome: `proposta-${id}.pdf` });
   const proposta: PropostaSalva = {
     ...dados,
     id,
-    arquivoPath: null,
+    arquivoPath: servidor ? `server:${id}` : null,
     criadoEm: new Date().toISOString(),
     enviadaEm: null,
   };
@@ -577,8 +583,10 @@ export async function registrarProposta(
   mapa[id] = proposta;
   await set(K.propostas, mapa);
   avisarPropostas();
-  const { enfileirar } = await import('./sync');
-  await enfileirar({ op: 'proposta.criar', id });
+  if (!servidor) {
+    const { enfileirar } = await import('./sync');
+    await enfileirar({ op: 'proposta.criar', id });
+  }
   return proposta;
 }
 
@@ -593,10 +601,24 @@ export async function marcarPropostaEnviada(id: string): Promise<void> {
   await enfileirar({ op: 'proposta.enviada', id });
 }
 
-/** O PDF, venha do local (ainda não subiu) ou do Storage (com cache). */
+/** O PDF, venha do cache local, do BuildClinic (`server:<id>`) ou do Storage antigo. */
 export async function obterPropostaBlob(p: PropostaSalva): Promise<Blob | null> {
   const local = await get<MediaSalva | null>(chavePdf(p.id), null);
   if (local) return dataUrlParaBlob(local.dataUrl);
+  if (p.arquivoPath?.startsWith('server:')) {
+    try {
+      const { apiFetch } = await import('./api');
+      const r = await apiFetch(`/api/buildchat/propostas/${p.arquivoPath.slice('server:'.length)}`);
+      if (!r.ok) return null;
+      const blob = await r.blob();
+      // Cache local para o próximo reenvio não baixar de novo.
+      await set(chavePdf(p.id), { dataUrl: await blobParaDataUrl(blob), mime: 'application/pdf', nome: `proposta-${p.id}.pdf` });
+      return blob;
+    } catch (e) {
+      console.warn('[BuildChat] PDF da proposta não baixou:', e);
+      return null;
+    }
+  }
   if (p.arquivoPath) {
     const dataUrl = await obterMediaDataUrl(p.arquivoPath, 'application/pdf');
     if (dataUrl) return dataUrlParaBlob(dataUrl);
@@ -680,6 +702,161 @@ export async function exportarBackup(): Promise<Record<string, unknown>> {
     propostas: Object.values(propostas),
     configuracoes: settings,
   };
+}
+
+export type ResultadoImportacao = {
+  pastas: number; pastasCasadas: number; vinculos: number; categorias: number; respostas: number;
+  midiasRestauradas: number; midiasSemArquivo: number; anotacoes: number; fichas: number; propostasIgnoradas: number;
+};
+
+/**
+ * Importa um backup JSON (exportado por esta ou pela versão antiga da extensão)
+ * e enfileira o que entrou para o servidor. Regras:
+ *  - pastas e categorias casam por NOME com as que já existem (não duplica as que
+ *    o servidor já trouxe); as inéditas entram com o id do backup;
+ *  - mensagens rápidas e anotações entram pelo id (repetir a importação não duplica);
+ *  - mídia das mensagens: a que veio no arquivo é restaurada; a que ficou só no
+ *    servidor antigo (`storage:`) não tem como vir — a ação fica sem arquivo e
+ *    o nome é mantido pra pessoa reanexar;
+ *  - propostas ficam de fora (o PDF não vem no backup; as novas nascem no servidor).
+ */
+export async function importarBackup(dados: any): Promise<ResultadoImportacao> {
+  if (!dados || typeof dados !== 'object' || dados.formato !== 'buildchat-backup') {
+    throw new Error('Este arquivo não é um backup do BuildChat.');
+  }
+  const { enfileirarVarias } = await import('./sync');
+  type Op = Parameters<typeof enfileirarVarias>[0][number];
+  const ops: Op[] = [];
+  const r: ResultadoImportacao = { pastas: 0, pastasCasadas: 0, vinculos: 0, categorias: 0, respostas: 0, midiasRestauradas: 0, midiasSemArquivo: 0, anotacoes: 0, fichas: 0, propostasIgnoradas: 0 };
+  const eu = perfilAtual.get()?.id ?? null;
+  const norm = (x: unknown) => String(x ?? '').trim().toLocaleLowerCase();
+  const jidValido = (jid: string) => !!jid && !jid.startsWith('wa:') && jid !== 'status@broadcast';
+
+  // ── Pastas (casa por nome) ──
+  const tags = await get<TagOpt[]>(K.tags, []);
+  const tagPorNome = new Map(tags.map((t) => [norm(t.nome), t]));
+  const tagPorId = new Map(tags.map((t) => [t.id, t]));
+  const mapaPasta = new Map<string, string>(); // id do backup → id vigente
+  for (const p of Array.isArray(dados.pastas) ? dados.pastas : []) {
+    if (!p?.id || !p?.nome) continue;
+    const existente = tagPorId.get(p.id) ?? tagPorNome.get(norm(p.nome));
+    if (existente) { mapaPasta.set(p.id, existente.id); r.pastasCasadas++; continue; }
+    const nova: TagOpt = { id: String(p.id), nome: String(p.nome), cor: p.cor ?? '#6366f1', ...(p.padrao ? { padrao: true } : {}) };
+    tags.push(nova); tagPorNome.set(norm(nova.nome), nova); tagPorId.set(nova.id, nova); mapaPasta.set(p.id, nova.id);
+    ops.push({ op: 'pasta.upsert', id: nova.id, nome: nova.nome, cor: nova.cor, ordem: tags.length - 1, padrao: !!p.padrao });
+    r.pastas++;
+  }
+  await set(K.tags, tags);
+
+  // ── Vínculos conversa ↔ pasta ──
+  const vinc = await get<Record<string, string[]>>(K.contactTags, {});
+  const jidsComDados = new Set<string>();
+  for (const [jid, lista] of Object.entries((dados.vinculos ?? {}) as Record<string, unknown>)) {
+    if (!jidValido(jid) || !Array.isArray(lista)) continue;
+    const atuais = new Set(vinc[jid] ?? []);
+    for (const antigo of lista) {
+      const id = mapaPasta.get(String(antigo));
+      if (!id || atuais.has(id)) continue;
+      atuais.add(id);
+      ops.push({ op: 'vinculo.set', pastaId: id, remoteJid: jid, ativo: true });
+      r.vinculos++;
+    }
+    if (atuais.size) { vinc[jid] = [...atuais]; jidsComDados.add(jid); }
+  }
+  await set(K.contactTags, vinc);
+
+  // ── Categorias (casa por nome) ──
+  const cats = await get<CategoriaDC[]>(K.categorias, []);
+  const catPorNome = new Map(cats.map((c) => [norm(c.nome), c]));
+  const catPorId = new Map(cats.map((c) => [c.id, c]));
+  const mapaCat = new Map<string, string>();
+  for (const c of Array.isArray(dados.categorias) ? dados.categorias : []) {
+    if (!c?.id || !c?.nome) continue;
+    const existente = catPorId.get(c.id) ?? catPorNome.get(norm(c.nome));
+    if (existente) { mapaCat.set(c.id, existente.id); continue; }
+    const nova: CategoriaDC = { id: String(c.id), nome: String(c.nome), cor: c.cor ?? CORES_CATEGORIA[cats.length % CORES_CATEGORIA.length]!, ordem: cats.length, padrao: !!c.padrao };
+    cats.push(nova); catPorNome.set(norm(nova.nome), nova); catPorId.set(nova.id, nova); mapaCat.set(c.id, nova.id);
+    ops.push({ op: 'categoria.upsert', id: nova.id });
+    r.categorias++;
+  }
+  await set(K.categorias, cats);
+
+  // ── Mensagens rápidas (por id) + mídia ──
+  const resps = await get<RespostaDC[]>(K.respostas, []);
+  const respIds = new Set(resps.map((x) => x.id));
+  const midias = (dados.midias && typeof dados.midias === 'object' ? dados.midias : {}) as Record<string, MediaSalva>;
+  for (const rb of Array.isArray(dados.respostas) ? dados.respostas : []) {
+    if (!rb?.id || !rb?.titulo || respIds.has(rb.id)) continue;
+    const acoes: RespostaDC['acoes'] = [];
+    for (const a of Array.isArray(rb.acoes) ? rb.acoes : []) {
+      let midiaPath: string | null = a?.midiaPath ?? null;
+      if (midiaPath?.startsWith('media:')) {
+        const m = midias[midiaPath];
+        if (m?.dataUrl) { await set(midiaPath, m); r.midiasRestauradas++; }
+        else { midiaPath = null; r.midiasSemArquivo++; }
+      } else if (midiaPath?.startsWith('storage:')) {
+        // Arquivo ficou no servidor antigo: não vem no backup.
+        midiaPath = null; r.midiasSemArquivo++;
+      }
+      acoes.push({ tipo: a?.tipo ?? 'texto', texto: a?.texto ?? '', midiaPath, midiaMime: a?.midiaMime ?? null, midiaNome: a?.midiaNome ?? null, delaySegundos: Number(a?.delaySegundos ?? 0) || 0 });
+    }
+    const tagId = rb.tagId ? mapaPasta.get(String(rb.tagId)) ?? null : null;
+    const tag = tagId ? tagPorId.get(tagId) ?? null : null;
+    const nova: RespostaDC = {
+      id: String(rb.id), categoriaId: rb.categoriaId ? mapaCat.get(String(rb.categoriaId)) ?? null : null,
+      titulo: String(rb.titulo), atalho: String(rb.atalho ?? ''), usos: Number(rb.usos ?? 0) || 0, ordem: resps.length,
+      padrao: !!rb.padrao, visivelTodos: true, visivelEquipes: [], visivelUsuarios: [],
+      tagId, tagNome: tag?.nome ?? null, tagCor: tag?.cor ?? null, acoes,
+    };
+    resps.push(nova); respIds.add(nova.id);
+    ops.push({ op: 'resposta.upsert', id: nova.id });
+    r.respostas++;
+  }
+  await set(K.respostas, resps);
+
+  // ── Anotações (por id; autor passa a ser quem importa, pra subirem) ──
+  const notas = await get<Record<string, NotaContato[]>>(K.notes, {});
+  for (const [jid, lista] of Object.entries((dados.anotacoes ?? {}) as Record<string, unknown>)) {
+    if (!jidValido(jid) || !Array.isArray(lista)) continue;
+    const atuais = notas[jid] ?? [];
+    const ids = new Set(atuais.map((n) => n.id));
+    for (const n of lista) {
+      if (!n?.id || !n?.conteudo || ids.has(n.id)) continue;
+      atuais.push({ id: String(n.id), conteudo: String(n.conteudo), criadoEm: n.criadoEm ?? new Date().toISOString(), autorId: eu, autorNome: n.autorNome ?? null });
+      ids.add(n.id);
+      ops.push({ op: 'anotacao.upsert', id: String(n.id), remoteJid: jid });
+      r.anotacoes++;
+    }
+    if (atuais.length) { atuais.sort((a, b) => b.criadoEm.localeCompare(a.criadoEm)); notas[jid] = atuais; jidsComDados.add(jid); }
+  }
+  await set(K.notes, notas);
+
+  // ── Fichas: só as com informação própria (nome/interesses) ou ligadas a pasta/anotação ──
+  const fichas = await get<Record<string, FichaContato>>(K.contatos, {});
+  for (const [jid, f] of Object.entries((dados.contatos ?? {}) as Record<string, Partial<FichaContato> | null>)) {
+    if (!jidValido(jid) || !f) continue;
+    const temDado = !!f.nome || !!f.interesses;
+    if (!temDado && !jidsComDados.has(jid)) continue;
+    const atual = fichas[jid];
+    const nova: FichaContato = {
+      nome: atual?.nome ?? f.nome ?? null,
+      nomeWhatsapp: atual?.nomeWhatsapp ?? f.nomeWhatsapp ?? null,
+      telefone: atual?.telefone ?? f.telefone ?? null,
+      interesses: atual?.interesses ?? f.interesses ?? null,
+      ultimoContato: [atual?.ultimoContato, f.ultimoContato].filter(Boolean).sort().pop() ?? null,
+    };
+    const mudou = JSON.stringify(nova) !== JSON.stringify({ ...FICHA_VAZIA, ...(atual ?? {}) });
+    if (!mudou) continue;
+    fichas[jid] = nova;
+    ops.push({ op: 'contato.upsert', remoteJid: jid });
+    r.fichas++;
+  }
+  await set(K.contatos, fichas);
+
+  r.propostasIgnoradas = Array.isArray(dados.propostas) ? dados.propostas.length : 0;
+
+  await enfileirarVarias(ops);
+  return r;
 }
 
 /** Apaga uma proposta (aqui e, pela fila, o arquivo e a linha no servidor). */

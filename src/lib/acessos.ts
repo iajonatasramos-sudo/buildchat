@@ -25,7 +25,8 @@ export type ChaveRecurso =
   | 'contato_interesses'
   | 'contato_agendamentos'
   | 'contato_propostas'
-  | 'contato_anotacoes';
+  | 'contato_anotacoes'
+  | 'contato_vendas';
 
 export const RECURSOS: { chave: ChaveRecurso; nome: string; onde: string }[] = [
   { chave: 'contato', nome: 'Guia Contato', onde: 'barra lateral — dados, etiquetas, agenda e anotações do contato' },
@@ -40,6 +41,7 @@ export const RECURSOS: { chave: ChaveRecurso; nome: string; onde: string }[] = [
   { chave: 'contato_agendamentos', nome: 'Contato · Agendamentos', onde: 'marcar retorno pela guia Contato' },
   { chave: 'contato_propostas', nome: 'Contato · Propostas', onde: 'gerar e reenviar proposta' },
   { chave: 'contato_anotacoes', nome: 'Contato · Anotações', onde: 'seção de anotações do contato' },
+  { chave: 'contato_vendas', nome: 'Contato · Vendas', onde: 'enviar ao Closer e registrar venda (Sales)' },
 ];
 
 export type AcessoRecurso = {

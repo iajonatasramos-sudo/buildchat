@@ -10,6 +10,7 @@
 // O React do WhatsApp repõe o texto a cada renderização; o observer reaplica.
 
 import * as db from '@/lib/db';
+import { aoMudarDom } from '@/lib/dom';
 
 /** nome no WhatsApp → nome de tratamento (só fichas que têm os dois). */
 let dePara = new Map<string, string>();
@@ -72,14 +73,6 @@ export function montarNomes() {
     if (area === 'local' && mudancas.bc2_contatos) recarregarMapa();
   });
 
-  // O WhatsApp remonta lista e cabeçalho o tempo todo; coalesce num frame.
-  let agendado = 0;
-  const obs = new MutationObserver(() => {
-    if (agendado) return;
-    agendado = requestAnimationFrame(() => {
-      agendado = 0;
-      aplicar();
-    });
-  });
-  obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+  // O WhatsApp remonta lista e cabeçalho o tempo todo; no máximo 4x por segundo.
+  aoMudarDom(aplicar, 250);
 }

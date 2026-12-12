@@ -17,6 +17,7 @@ import { perfilAtual, tema } from '@/lib/store';
 import { servidorConfigurado } from '@/lib/config';
 import { acharBolha, hashDoId } from './dom-bolha';
 import type { MsgApagada } from '@/lib/db';
+import { aoMudarDom } from '@/lib/dom';
 
 const MARCA = 'bcAp'; // dataset.bcAp — evita duplicar o bloco na mesma bolha
 let porHash = new Map<string, MsgApagada>();
@@ -155,9 +156,8 @@ export function montarApagadas() {
   });
   perfilAtual.subscribe(() => (logado() ? garantir() : limpar()));
 
-  const obs = new MutationObserver(() => garantir());
-  obs.observe(document.body, { childList: true, subtree: true });
-  setInterval(garantir, 3000); // troca de conversa e rolagem rápida
+  aoMudarDom(garantir, 500);
+  setInterval(garantir, 5000); // rede de segurança (troca de conversa e rolagem rápida)
 
   // Diagnóstico: `__bcApagadas()` no console.
   (window as any).__bcApagadas = () => ({
