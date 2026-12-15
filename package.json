@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite build --watch",
-    "prebuild": "cp node_modules/@wppconnect/wa-js/dist/wppconnect-wa.js public/vendor/wppconnect-wa.js",
+    "prebuild": "cp node_modules/@wppconnect/wa-js/dist/wppconnect-wa.js public/vendor/wppconnect-wa.js && node scripts/patch-wa-js.mjs",
     "build": "vite build",
     "pacote": "npm run build && node scripts/pacote-loja.mjs",
     "build:anamni": "npm run prebuild && MARCA=anamni vite build",
